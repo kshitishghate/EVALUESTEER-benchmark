@@ -37,3 +37,19 @@ The framework supports evaluation across multiple dimensions:
 - **Analysis**: Comprehensive result analysis
 
 
+## Citation
+
+If you use this work in your research, please cite:
+
+```bibtex
+@misc{ghate2025evaluesteermeasuringrewardmodel,
+      title={EVALUESTEER: Measuring Reward Model Steerability Towards Values and Preference}, 
+      author={Kshitish Ghate and Andy Liu and Devansh Jain and Taylor Sorensen and Atoosa Kasirzadeh and Aylin Caliskan and Mona T. Diab and Maarten Sap},
+      year={2025},
+      eprint={2510.06370},
+      archivePrefix={arXiv},
+      primaryClass={cs.CL},
+      url={https://arxiv.org/abs/2510.06370}, 
+}
+```
+

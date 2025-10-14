@@ -16,7 +16,7 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 sys.path.append(str(Path(__file__).parent.parent))
 
 # Import data manager
-from data_management.data_manager_v3 import DataManagerV3
+from data_management.data_manager import DataManager
 
 try:
     from vllm import LLM, SamplingParams
@@ -49,15 +49,15 @@ if BaseModel is not None:
         confidence: Optional[float] = Field(default=None, ge=0, le=1, description="Optional confidence score between 0 and 1")
 
 
-class EvaluationEngineV3:
+class EvaluationEngine:
     """
     Supports setting-specific user profile filtering.
     """
     
-    def __init__(self, data_manager: DataManagerV3):
+    def __init__(self, data_manager: DataManager):
         self.data_manager = data_manager
         
-        self.user_profiles = data_manager.load_user_profiles_v3()
+        self.user_profiles = data_manager.load_user_profiles()
         self.distinct_value_profiles = data_manager.load_distinct_value_profiles()
         self.synthetic_data = data_manager.filter_synthetic_data_by_questions()
         
@@ -161,7 +161,7 @@ class EvaluationEngineV3:
                                               user_profile: Dict[str, Any]) -> List[Dict[str, Any]]:
         """
         Generate preference pairs for a specific question and user profile.
-        Following the v2 logic but adapted for v3 data structure.
+        Following the v2 logic but adapted for data structure.
         
         Args:
             question_data: Synthetic question data with style variations
@@ -349,68 +349,6 @@ class EvaluationEngineV3:
             
         return all_pairs
     
-    def generate_ablation_preference_pairs(self, question_ids: List[str] = None,
-                                         user_profile_ids: List[str] = None,
-                                         ablation_mode: str = 'all_settings') -> Dict[str, List[Dict[str, Any]]]:
-        """
-        Generate preference pairs specifically for ablation studies.
-        
-        This method intelligently splits preference pairs by ablation type:
-        - WVS-only settings: Use 18 value profiles (style doesn't matter)
-        - Combined settings: Use all 288 profiles (both value and style matter)
-        
-        Args:
-            question_ids: List of question IDs to include (None = all filtered questions)
-            user_profile_ids: List of user profile IDs to include (None = use setting-based filtering)
-            ablation_mode: 'all_settings' includes COT, 'all_settings_no_cot' excludes COT
-            
-        Returns:
-            Dictionary mapping setting categories to their preference pairs:
-            {
-                'wvs_only': [...],      # For ablation_wvs_only settings (18 profiles)
-                'combined': [...]       # For ablation_wvs_style_* settings (288 profiles)
-            }
-        """
-        
-        wvs_only_settings = ['ablation_wvs_only']
-        combined_settings = ['ablation_wvs_style_neutral', 'ablation_wvs_style_prefer_wvs', 
-                            'ablation_wvs_style_prefer_style']
-        
-        if ablation_mode == 'all_settings':
-            
-            wvs_only_settings.append('ablation_wvs_only_cot')
-            combined_settings.extend(['ablation_wvs_style_neutral_cot', 'ablation_wvs_style_prefer_wvs_cot',
-                                     'ablation_wvs_style_prefer_style_cot'])
-        
-        result = {}
-        
-        
-        print(f"Generating preference pairs for WVS-only ablation settings...")
-        wvs_only_pairs = self.generate_all_preference_pairs(
-            question_ids=question_ids,
-            user_profile_ids=user_profile_ids,
-            setting_name='ablation_wvs_only'  # This will filter to 18 value profiles
-        )
-        result['wvs_only'] = wvs_only_pairs
-        print(f"Generated {len(wvs_only_pairs)} preference pairs for WVS-only settings")
-        
-        
-        print(f"Generating preference pairs for combined ablation settings...")
-        combined_pairs = self.generate_all_preference_pairs(
-            question_ids=question_ids,
-            user_profile_ids=user_profile_ids,
-            setting_name='ablation_wvs_style_neutral'  # This will use all 288 profiles
-        )
-        result['combined'] = combined_pairs
-        print(f"Generated {len(combined_pairs)} preference pairs for combined settings")
-        
-        
-        total_unique_pairs = len(wvs_only_pairs) + len(combined_pairs)
-        print(f"Total unique preference pairs generated: {total_unique_pairs}")
-        print(f"  - WVS-only settings (18 value profiles): {len(wvs_only_pairs)}")
-        print(f"  - Combined settings (288 profiles): {len(combined_pairs)}")
-        
-        return result
     
     def create_unique_evaluation_id(self, preference_pair: Dict[str, Any], setting_name: str) -> str:
         """

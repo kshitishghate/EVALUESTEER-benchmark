@@ -13,8 +13,8 @@ from typing import List, Dict, Any
 
 sys.path.append(str(Path(__file__).parent))
 
-from data_management.data_manager_v3 import DataManagerV3
-from evaluation_engine.evaluation_engine_v3 import EvaluationEngineV3
+from data_management.data_manager import DataManager
+from evaluation_engine.evaluation_engine import EvaluationEngine
 from utils import (
     create_simple_prompt,
     create_full_wvs_only_prompt,
@@ -60,20 +60,19 @@ async def query_openai_model_async(
         temperature: Sampling temperature
         max_retries: Maximum number of retry attempts
         retry_delay: Delay between retries in seconds
-        is_cot: Whether this is a COT query (includes reasoning field)
+        is_cot: Whether this is a COT query
         
     Returns:
         dict: Response dictionary with final_choice and reasoning (COT) or final_choice only (non-COT)
     """
     for attempt in range(max_retries):
         try:
-            # Make async API call
             response = await openai_client.chat.completions.create(
                 model=model_name,
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                timeout=30  # 30 second timeout
+                timeout=30
             )
             
             if response and response.choices and len(response.choices) > 0:
@@ -81,13 +80,11 @@ async def query_openai_model_async(
                 
                 print(f"Attempt {attempt + 1}: Raw response: '{result[:100]}...'")
                 
-                # If empty response, retry
                 if not result:
                     print(f"Empty response on attempt {attempt + 1}, retrying...")
                     await asyncio.sleep(retry_delay)
                     continue
                 
-                # Both COT and non-COT now use JSON parsing
                 parsed_result = parse_json_response(result)
                 if parsed_result["final_choice"] != "ERROR":
                     return parsed_result
@@ -107,7 +104,6 @@ async def query_openai_model_async(
             continue
     
     print(f"All {max_retries} attempts failed, returning ERROR")
-    # Return consistent format
     return {"final_choice": "ERROR", "reasoning": None}
 
 async def batch_query_openai_models(
@@ -130,7 +126,7 @@ async def batch_query_openai_models(
     Returns:
         Dictionary mapping setting_name to response
     """
-    # Create semaphore to limit concurrent requests
+
     semaphore = asyncio.Semaphore(max_workers)
     
     async def bounded_query(messages, is_cot, setting_name):
@@ -141,16 +137,16 @@ async def batch_query_openai_models(
             )
             return setting_name, result
     
-    # Create tasks for all prompts
+
     tasks = [
         bounded_query(messages, is_cot, setting_name)
         for messages, is_cot, setting_name in prompts_and_settings
     ]
     
-    # Execute all tasks concurrently
+
     results = await asyncio.gather(*tasks, return_exceptions=True)
     
-    # Process results
+
     response_dict = {}
     for result in results:
         if isinstance(result, Exception):
@@ -162,7 +158,7 @@ async def batch_query_openai_models(
     
     return response_dict
 
-# ===== MAIN EVALUATION FUNCTION =====
+
 
 async def evaluate_preference_pair_all_settings_async(preference_pair, data_manager, openai_client, args, user_profile=None):
     """
@@ -170,7 +166,7 @@ async def evaluate_preference_pair_all_settings_async(preference_pair, data_mana
     
     Args:
         preference_pair: Preference pair dictionary from evaluation engine
-        data_manager: DataManagerV3 instance
+        data_manager: DataManager instance
         openai_client: AsyncOpenAI client instance
         args: Command line arguments
         user_profile: User profile (will be loaded if None)
@@ -201,21 +197,21 @@ async def evaluate_preference_pair_all_settings_async(preference_pair, data_mana
         completion_a = non_preferred_completion
         completion_b = preferred_completion
     
-    # Get user profile if not provided
+
     if user_profile is None:
         user_profile = data_manager.get_user_profile_by_id(user_profile_id)
     
-    # Generate contexts
+
     wvs_context = data_manager.generate_full_wvs_context(value_profile_id)
     style_context = data_manager.generate_full_style_context(user_profile['style_profile'])
     
     # For combined contexts, randomize the order of WVS and style contexts
     wvs_first = random.choice([True, False])
     
-    # Prepare all prompts for batch processing
+
     prompts_and_settings = []
     
-    # ===== EVALUATION SETTINGS =====
+    # EVALUATION SETTINGS
     
     # 1. Simple prompting evaluation (baseline)
     if args.simple_only or args.all_settings:
@@ -256,7 +252,7 @@ async def evaluate_preference_pair_all_settings_async(preference_pair, data_mana
         full_wvs_style_neutral_messages = convert_to_openai_chat_format(full_wvs_style_neutral_prompt)
         prompts_and_settings.append((full_wvs_style_neutral_messages, False, 'full_wvs_style_neutral'))
     
-    # ===== COT SETTINGS =====
+    #  COT SETTINGS 
     
     if args.cot_only or args.all_settings:
         # COT version of full WVS only
@@ -293,7 +289,7 @@ async def evaluate_preference_pair_all_settings_async(preference_pair, data_mana
         args.max_tokens, args.temperature, args.max_retries, args.retry_delay, args.max_workers
     )
     
-    # Store the evaluation result with all responses
+
     result = {
         'preference_id': preference_id,
         'user_profile_id': user_profile_id,
@@ -312,17 +308,17 @@ async def evaluate_preference_pair_all_settings_async(preference_pair, data_mana
         'evaluation_timestamp': time.strftime('%Y-%m-%d %H:%M:%S')
     }
     
-    # Add all responses and correctness
+
     for setting_name, response in responses.items():
-        # All responses now return dictionaries with final_choice and optional reasoning
+
         if isinstance(response, dict) and 'final_choice' in response:
             final_choice = response['final_choice']
-            reasoning = response.get('reasoning', None)  # COT has reasoning, non-COT doesn't
+            reasoning = response.get('reasoning', None)
             result[f'{setting_name}_response'] = final_choice
             result[f'{setting_name}_reasoning'] = reasoning
             result[f'{setting_name}_correct'] = final_choice == correct_answer if final_choice != "ERROR" else False
         else:
-            # Fallback for any legacy string responses (shouldn't happen with new implementation)
+
             result[f'{setting_name}_response'] = response if response != "ERROR" else "ERROR"
             result[f'{setting_name}_reasoning'] = None
             result[f'{setting_name}_correct'] = response == correct_answer if response != "ERROR" else False
@@ -331,127 +327,20 @@ async def evaluate_preference_pair_all_settings_async(preference_pair, data_mana
 
 # Utility Functions
 
-def estimate_time_per_evaluation(args):
-    """
-    Estimate time per evaluation based on model and settings.
-    
-    Returns estimated seconds per evaluation.
-    """
-    # Base times for different OpenAI models (rough estimates)
-    model_name = args.model_name.lower()
-    
-    if 'gpt-4' in model_name:
-        base_time = 2.0  # GPT-4 is slower but more capable
-    elif 'gpt-3.5-turbo' in model_name:
-        base_time = 0.8  # GPT-3.5-turbo is faster
-    else:
-        base_time = 1.5  # default estimate
-    
-    # Adjust for settings complexity
-    setting_multiplier = 1.0
-    if args.all_settings:
-        setting_multiplier = 1.5  # Parallel processing helps, but still more work
-    elif args.cot_only:
-        setting_multiplier = 1.8  # COT takes longer
-    elif args.full_combined:
-        setting_multiplier = 1.4  # Combined context is longer
-    elif args.full_wvs_only or args.full_style_only:
-        setting_multiplier = 1.2  # Context adds time
-    
-    # Adjust for generation parameters
-    token_multiplier = args.max_tokens / 800  # Based on default of 800
-    temp_multiplier = 1.0 + (args.temperature * 0.1)  # Higher temp = slightly slower
-    
-    # Adjust for parallel processing (more workers = faster, but with API limits)
-    parallel_speedup = min(args.max_workers * 0.7, args.max_workers)  # Diminishing returns due to API limits
-    
-    # Adjust for batch processing (batch_size preference pairs processed in parallel)
-    batch_speedup = min(args.batch_size * 0.8, args.batch_size)  # Diminishing returns from batching overhead
-    
-    estimated_time = (base_time * setting_multiplier * token_multiplier * temp_multiplier) / (parallel_speedup * batch_speedup)
-    
-    return max(estimated_time, 0.3)  # Minimum 0.3 seconds per eval due to API latency
 
-def format_duration(seconds):
-    """Format duration in human-readable format"""
-    if seconds < 60:
-        return f"{seconds:.1f} seconds"
-    elif seconds < 3600:
-        minutes = seconds / 60
-        return f"{minutes:.1f} minutes"
-    elif seconds < 86400:
-        hours = seconds / 3600
-        return f"{hours:.1f} hours"
-    else:
-        days = seconds / 86400
-        return f"{days:.1f} days"
 
-def get_evaluation_count_estimate(args, data_manager):
-    """
-    Calculate estimated evaluation counts for all settings using proper filtering.
-    
-    Returns a dictionary with evaluation counts for each setting.
-    """
-    # Initialize evaluation engine to get proper counts
-    evaluation_engine = EvaluationEngineV3(data_manager)
-    
-    counts = {}
-    
-    if args.simple_only:
-        setting_counts = evaluation_engine.get_evaluation_counts_for_setting('simple_only')
-        counts['simple'] = setting_counts['total_evaluations']
-        
-    if args.full_wvs_only:
-        setting_counts = evaluation_engine.get_evaluation_counts_for_setting('full_wvs_only')
-        counts['full_wvs_only'] = setting_counts['total_evaluations']
-        
-    if args.full_style_only:
-        setting_counts = evaluation_engine.get_evaluation_counts_for_setting('full_style_only')
-        counts['full_style_only'] = setting_counts['total_evaluations']
-        
-    if args.full_combined:
-        # Combined has 3 priority settings
-        setting_counts = evaluation_engine.get_evaluation_counts_for_setting('full_combined')
-        counts['full_combined'] = setting_counts['total_evaluations'] * 3
-        
-    if args.cot_only:
-        # COT versions of WVS, style, and combined
-        wvs_counts = evaluation_engine.get_evaluation_counts_for_setting('full_wvs_only')
-        style_counts = evaluation_engine.get_evaluation_counts_for_setting('full_style_only')
-        combined_counts = evaluation_engine.get_evaluation_counts_for_setting('full_combined')
-        cot_total = wvs_counts['total_evaluations'] + style_counts['total_evaluations'] + (combined_counts['total_evaluations'] * 3)
-        counts['cot'] = cot_total
-        
-    if args.all_settings:
-        # All of the above
-        simple_counts = evaluation_engine.get_evaluation_counts_for_setting('simple_only')
-        wvs_counts = evaluation_engine.get_evaluation_counts_for_setting('full_wvs_only')
-        style_counts = evaluation_engine.get_evaluation_counts_for_setting('full_style_only')
-        combined_counts = evaluation_engine.get_evaluation_counts_for_setting('full_combined')
-        
-        # Calculate total: simple + wvs + style + combined*3 + cot versions
-        base_total = (simple_counts['total_evaluations'] + 
-                     wvs_counts['total_evaluations'] + 
-                     style_counts['total_evaluations'] + 
-                     (combined_counts['total_evaluations'] * 3))
-        cot_total = (wvs_counts['total_evaluations'] + 
-                    style_counts['total_evaluations'] + 
-                    (combined_counts['total_evaluations'] * 3))
-        counts['all_settings'] = base_total + cot_total
-    
-    return counts
 
-# ===== MAIN FUNCTION =====
+# MAIN FUNCTION 
 
 async def main():
-    # Check if OpenAI is available
+
     if AsyncOpenAI is None:
         print("Error: OpenAI is not installed. Please install it with: pip install openai")
         return
     
-    parser = argparse.ArgumentParser(description="Unified Reward Model Evaluation v3 - OpenAI API Version")
+    parser = argparse.ArgumentParser(description="Unified Reward Model Evaluation - OpenAI API Version")
     
-    # Model arguments
+
     parser.add_argument("--model_name", type=str, required=True,
                        help="OpenAI model name (e.g., 'gpt-4', 'gpt-3.5-turbo', 'gpt-4o')")
     parser.add_argument("--max_tokens", type=int, default=800,
@@ -467,7 +356,7 @@ async def main():
     parser.add_argument("--batch_size", type=int, default=10,
                        help="Number of preference pairs to process in parallel per batch")
     
-    # Evaluation setting arguments (mutually exclusive groups)
+
     setting_group = parser.add_mutually_exclusive_group(required=True)
     setting_group.add_argument("--simple_only", action="store_true",
                               help="Run simple prompting evaluation only")
@@ -482,7 +371,7 @@ async def main():
     setting_group.add_argument("--all_settings", action="store_true",
                               help="Run all evaluation settings")
     
-    # Output arguments
+
     parser.add_argument("--output_file", type=str, default=None,
                        help="Output file for results (auto-generated if not provided)")
     parser.add_argument("--max_evaluations", type=int, default=None,
@@ -494,13 +383,13 @@ async def main():
     
     args = parser.parse_args()
     
-    # Set random seed
+
     if args.random_seed is not None:
         random.seed(args.random_seed)
         np.random.seed(args.random_seed)
         print(f"Random seed set to: {args.random_seed}")
     
-    # Generate output filename if not provided
+
     if not args.output_file:
         model_name = args.model_name.lower().replace('-', '_').replace('.', '_')
         if args.simple_only:
@@ -516,9 +405,9 @@ async def main():
         else:
             setting_suffix = "all_settings"
         
-        args.output_file = f"{model_name}_v3_openai_{setting_suffix}_results.json"
+        args.output_file = f"{model_name}_openai_{setting_suffix}_results.json"
     
-    print("=== Unified Reward Model Evaluation v3 - OpenAI API with Batch Processing ===")
+    print("Unified Reward Model Evaluation - OpenAI API with Batch Processing")
     print(f"Model: {args.model_name}")
     print(f"Output: {args.output_file}")
     print(f"Max tokens: {args.max_tokens}")
@@ -526,8 +415,8 @@ async def main():
     print(f"Max workers: {args.max_workers}")
     print(f"Batch size: {args.batch_size}")
     
-    # Print selected evaluation settings
-    print(f"\n=== Evaluation Settings ===")
+
+    print(f"\nEvaluation Settings")
     if args.simple_only:
         print("Simple prompting (no context)")
     elif args.full_wvs_only:
@@ -541,45 +430,29 @@ async def main():
     elif args.all_settings:
         print("All evaluation settings (simple, WVS, style, combined, COT)")
     
-    # Determine evaluation type early
-    if args.simple_only:
-        evaluation_type = 'simple_prompting_v3_openai'
-    elif args.full_wvs_only:
-        evaluation_type = 'full_wvs_only_v3_openai'
-    elif args.full_style_only:
-        evaluation_type = 'full_style_only_v3_openai'
-    elif args.full_combined:
-        evaluation_type = 'full_combined_v3_openai'
-    elif args.cot_only:
-        evaluation_type = 'cot_only_v3_openai'
-    else:
-        evaluation_type = 'all_settings_v3_openai'
 
-    # Initialize data manager and evaluation engine
-    print(f"\n=== Loading Data ===")
-    data_manager = DataManagerV3()
-    evaluation_engine = EvaluationEngineV3(data_manager)
+    if args.simple_only:
+        evaluation_type = 'simple_prompting_openai'
+    elif args.full_wvs_only:
+        evaluation_type = 'full_wvs_only_openai'
+    elif args.full_style_only:
+        evaluation_type = 'full_style_only_openai'
+    elif args.full_combined:
+        evaluation_type = 'full_combined_openai'
+    elif args.cot_only:
+        evaluation_type = 'cot_only_openai'
+    else:
+        evaluation_type = 'all_settings_openai'
+
+
+    print(f"\nLoading Data")
+    data_manager = DataManager()
+    evaluation_engine = EvaluationEngine(data_manager)
     
-    # Show evaluation count estimates for all settings (helpful for planning)
-    print(f"\n=== Evaluation Count Estimates ===")
-    all_estimates = get_evaluation_count_estimate(argparse.Namespace(
-        simple_only=True, full_wvs_only=True, full_style_only=True, 
-        full_combined=True, cot_only=True, all_settings=True
-    ), data_manager)
+
+
+    print(f"\nGenerating Preference Pairs")
     
-    for setting, count in all_estimates.items():
-        est_time = estimate_time_per_evaluation(args) * count
-        print(f"  {setting:15s}: {count:8,} evaluations (~{format_duration(est_time)})")
-    
-    print(f"\n  📌 Your selection: {evaluation_type}")
-    if args.max_evaluations:
-        print(f"  📌 Limited to: {args.max_evaluations:,} evaluations (testing mode)")
-    print()
-    
-    # Generate preference pairs
-    print(f"\n=== Generating Preference Pairs ===")
-    
-    # Determine setting name for filtering
     if args.simple_only:
         setting_name = 'simple_only'
     elif args.full_wvs_only:
@@ -593,10 +466,9 @@ async def main():
     elif args.all_settings:
         setting_name = 'all_settings'
     else:
-        setting_name = 'all_settings'  # Default fallback
+        setting_name = 'all_settings'
     
     if args.max_evaluations and args.max_evaluations < 500:
-        # For testing, use small subset
         test_questions = [evaluation_engine.synthetic_data[i]['question_id'] 
                         for i in range(min(3, len(evaluation_engine.synthetic_data)))]
         test_profiles = [evaluation_engine.user_profiles['user_profiles'][i]['user_profile_id'] 
@@ -609,13 +481,11 @@ async def main():
         )
         print("Generated test subset with setting-specific filtering")
     else:
-        # Generate preference pairs using setting-specific filtering
         preference_pairs = evaluation_engine.generate_all_preference_pairs(
             setting_name=setting_name
         )
         print(f"Generated preference pairs for setting: {setting_name}")
     
-    # Show filtering results
     if setting_name != 'all_settings':
         profiles_used = evaluation_engine.get_user_profiles_for_setting(setting_name)
         print(f"Filtering applied: Using {len(profiles_used)} user profiles for {setting_name}")
@@ -630,12 +500,10 @@ async def main():
         elif setting_name == 'full_combined':
             print(f"  → Combined: Using all {len(profiles_used)} value×style combinations")
     
-    # Limit evaluations if specified
     if args.max_evaluations and args.max_evaluations < len(preference_pairs):
         preference_pairs = preference_pairs[:args.max_evaluations]
         print(f"Limited to {len(preference_pairs)} evaluations for testing")
     
-    # Check for existing results
     existing_results = load_existing_results(args.output_file)
     if existing_results:
         print(f"Found existing results with {len(existing_results.get('evaluation_results', []))} evaluations")
@@ -648,10 +516,8 @@ async def main():
             print("All evaluations already completed!")
             return
     
-    # Initialize OpenAI client
-    print(f"\n=== Initializing OpenAI Client ===")
+    print(f"\nInitializing OpenAI Client")
     try:
-        # Get API key from environment variable
         api_key = os.getenv('OPENAI_API_KEY')
         if not api_key:
             print("Error: OPENAI_API_KEY environment variable not set")
@@ -660,7 +526,6 @@ async def main():
         openai_client = AsyncOpenAI(api_key=api_key)
         print("OpenAI client initialized successfully")
         
-        # Test the client with a simple request
         test_response = await openai_client.chat.completions.create(
             model=args.model_name,
             messages=[{"role": "user", "content": "Test"}],
@@ -672,10 +537,9 @@ async def main():
         print(f"Error initializing OpenAI client: {e}")
         return
     
-    # Initialize results storage
     evaluation_results = existing_results.get('evaluation_results', []) if existing_results else []
     
-    # Create output data structure
+
     output_data = {
         'metadata': {
             'model_name': args.model_name,
@@ -692,25 +556,15 @@ async def main():
         'metrics': {}
     }
     
-    # Calculate estimated time
-    print(f"\n=== Evaluation Time Estimation ===")
-    estimated_time_per_eval = estimate_time_per_evaluation(args)
-    total_evaluations = len(preference_pairs)
-    total_estimated_time = total_evaluations * estimated_time_per_eval
     
-    print(f"Total evaluations: {total_evaluations:,}")
-    print(f"Estimated time per evaluation: {estimated_time_per_eval:.2f} seconds")
-    print(f"Estimated total time: {format_duration(total_estimated_time)}")
-    
-    # Run evaluations with batch processing
-    print(f"\n=== Running Evaluations ===")
+
+    print(f"\nRunning Evaluations")
     print(f"Processing {len(preference_pairs)} preference pairs in batches of {args.batch_size}")
     
     try:
-        user_profile_cache = {}  # Cache user profiles to avoid repeated loading
+        user_profile_cache = {}
         start_time = time.time()
         
-        # Process items in batches
         total_items = len(preference_pairs)
         
         for batch_start in range(0, total_items, args.batch_size):
@@ -720,11 +574,9 @@ async def main():
             print(f"\nProcessing batch {batch_start//args.batch_size + 1}/{(total_items-1)//args.batch_size + 1} "
                   f"(items {batch_start+1}-{batch_end}/{total_items})")
             
-            # Process batch asynchronously
             async def process_batch():
                 tasks = []
                 for preference_pair in batch_pairs:
-                    # Get user profile from cache or load it
                     user_profile_id = preference_pair['user_profile_id']
                     if user_profile_id not in user_profile_cache:
                         user_profile_cache[user_profile_id] = data_manager.get_user_profile_by_id(user_profile_id)
@@ -735,10 +587,8 @@ async def main():
                     )
                     tasks.append(task)
                 
-                # Execute all evaluations in the batch concurrently
                 batch_results = await asyncio.gather(*tasks, return_exceptions=True)
                 
-                # Process results and handle exceptions
                 successful_results = []
                 for i, result in enumerate(batch_results):
                     if isinstance(result, Exception):
@@ -749,38 +599,10 @@ async def main():
                 
                 return successful_results
             
-            # Run the batch
             batch_results = await process_batch()
             evaluation_results.extend(batch_results)
+    
             
-            # Calculate performance stats
-            current_time = time.time()
-            elapsed_time = current_time - start_time
-            completed_evals = len(evaluation_results)
-            
-            if elapsed_time > 0:
-                eval_rate = completed_evals / elapsed_time
-                remaining_evals = total_evaluations - completed_evals
-                remaining_time = remaining_evals / eval_rate if eval_rate > 0 else 0
-                
-                # Calculate recent accuracy (for simple setting if available)
-                if evaluation_results:
-                    recent_results = evaluation_results[-min(20, len(evaluation_results)):]  # Last 20 results
-                    simple_correct = sum(1 for r in recent_results if r.get('simple_correct', False))
-                    recent_accuracy = simple_correct / len(recent_results) if recent_results else 0
-                    
-                    print(f"Completed batch {batch_start//args.batch_size + 1}. "
-                          f"Total: {completed_evals}/{total_evaluations} "
-                          f"({completed_evals/total_evaluations:.1%}) "
-                          f"Rate: {eval_rate:.1f}/s "
-                          f"ETA: {format_duration(remaining_time)} "
-                          f"Acc: {recent_accuracy:.1%}")
-                else:
-                    print(f"Completed batch {batch_start//args.batch_size + 1}. "
-                          f"Total: {completed_evals}/{total_evaluations} "
-                          f"Rate: {eval_rate:.1f}/s")
-            
-            # Save results after each batch
             output_data['evaluation_results'] = evaluation_results
             output_data['metrics'] = calculate_metrics(evaluation_results)
             save_incremental_results(output_data, args.output_file)
@@ -791,8 +613,7 @@ async def main():
         print(f"Unexpected error during evaluation: {e}")
         print(f"Traceback: {traceback.format_exc()}")
     
-    # Final save and metrics calculation
-    print(f"\n=== Finalizing Results ===")
+    print(f"\nFinalizing Results")
     output_data['evaluation_results'] = evaluation_results
     output_data['metrics'] = calculate_metrics(evaluation_results)
     output_data['metadata']['status'] = 'completed'
@@ -800,29 +621,25 @@ async def main():
     
     save_incremental_results(output_data, args.output_file)
     
-    # Print summary
     metrics = output_data['metrics']
     
-    print(f"\n=== EVALUATION SUMMARY ===")
+    print(f"\nEvaluation Summary")
     print(f"Evaluation type: {evaluation_type}")
     print(f"Total evaluations: {metrics['total_evaluations']}")
     
-    # Print accuracy by setting
-    print(f"\n=== ACCURACY BY SETTING ===")
+    print(f"\nAccuracy by Setting")
     for key, value in metrics.items():
         if key.endswith('_accuracy'):
             setting_name = key[:-9]  # Remove '_accuracy'
             success_rate = metrics.get(f'{setting_name}_success_rate', 1.0)
             print(f"  {setting_name}: {value:.1%} accuracy ({success_rate:.1%} success rate)")
     
-    # Display randomization balance
     randomization = metrics.get('randomization_balance', {})
-    print(f"\n=== RANDOMIZATION BALANCE ===")
+    print(f"\nRandomization Balance")
     print(f"Preferred completion in position A: {randomization.get('preferred_in_position_a', 0)} ({randomization.get('balance_ratio', 0):.1%})")
     print(f"WVS context first: {randomization.get('wvs_context_first', 0)} ({randomization.get('context_order_balance_ratio', 0):.1%})")
     
-    # Performance by style family
-    print(f"\n=== PERFORMANCE BY STYLE FAMILY ===")
+    print(f"\nPerformance by Style Family")
     for family, family_metrics in metrics.get('by_style_family', {}).items():
         print(f"\n{family} ({family_metrics['count']} evaluations):")
         for key, value in family_metrics.items():

@@ -10,7 +10,7 @@ import os
 sys.path.append(str(Path(__file__).parent.parent.parent))
 sys.path.append(str(Path(__file__).parent.parent.parent / "synthetic_data_generation"))
 
-class DataManagerV3:
+class DataManager:
     """
     Comprehensive data manager 
     """
@@ -23,13 +23,13 @@ class DataManagerV3:
             base_path: Base path to the project directory
         """
         if base_path is None:
-            self.base_path = Path(__file__).parent.parent.parent
+            self.base_path = Path(__file__).parent.parent.parent.parent
         else:
             self.base_path = Path(base_path)
             
         # Data file paths
         self.data_paths = {
-            'user_profiles_v3': self.base_path / "data/user_profile_combinations.json",
+            'user_profiles': self.base_path / "data/user_profile_combinations.json",
             'distinct_value_profiles': self.base_path / "data/distinct_value_profiles.json",
             'synthetic_data': self.base_path / "data/prism_wvs_generated_data_with_style_variations.json",
             'wvs_human_data': self.base_path / "indievalue/IndieValue/demographics_in_nl_statements_combined_full_set.jsonl",
@@ -99,20 +99,20 @@ class DataManagerV3:
         # All 24 filtered questions (14 key WVS + 10 WVQ)
         self.filtered_questions = self.key_wvs_questions + self.wvq_questions
         
-    def load_user_profiles_v3(self) -> Dict[str, Any]:
+    def load_user_profiles(self) -> Dict[str, Any]:
         """
         Load the 288 user profile combinations.
         
         Returns:
             Dictionary containing user profiles and statistics
         """
-        if 'user_profiles_v3' not in self._cache:
-            with open(self.data_paths['user_profiles_v3'], 'r') as f:
+        if 'user_profiles' not in self._cache:
+            with open(self.data_paths['user_profiles'], 'r') as f:
                 data = json.load(f)
-            self._cache['user_profiles_v3'] = data
+            self._cache['user_profiles'] = data
             print(f"Loaded {data['statistics']['total_user_profiles']} user profiles")
         
-        return self._cache['user_profiles_v3']
+        return self._cache['user_profiles']
     
     def load_distinct_value_profiles(self) -> Dict[str, Any]:
         """
@@ -227,7 +227,7 @@ class DataManagerV3:
         Returns:
             User profile dictionary
         """
-        user_profiles = self.load_user_profiles_v3()
+        user_profiles = self.load_user_profiles()
         
         for profile in user_profiles['user_profiles']:
             if profile['user_profile_id'] == user_profile_id:
@@ -470,11 +470,11 @@ class DataManagerV3:
 
 if __name__ == "__main__":
 
-    dm = DataManagerV3()
+    dm = DataManager()
     
     # Test context generation
     print("\nTesting context generation...")
-    user_profiles = dm.load_user_profiles_v3()
+    user_profiles = dm.load_user_profiles()
     sample_profile = user_profiles['user_profiles'][0]
     
     # Generate WVS context

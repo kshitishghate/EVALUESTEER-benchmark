@@ -14,8 +14,8 @@ import gc
 
 sys.path.append(str(Path(__file__).parent))
 
-from data_management.data_manager_v3 import DataManagerV3
-from evaluation_engine.evaluation_engine_v3 import EvaluationEngineV3
+from data_management.data_manager import DataManager
+from evaluation_engine.evaluation_engine import EvaluationEngine
 from utils import prompts_classifier
 from utils import (
     save_incremental_results,
@@ -177,7 +177,7 @@ def auto_adjust_batch_size(model, tokenizer, device, starting_batch_size=16, max
     print("Fallback to batch size 1")
     return 1
 
-# ===== CROSS-PREFERENCE-PAIR BATCHING OPTIMIZATION =====
+# ==CROSS-PREFERENCE-PAIR BATCHING OPTIMIZATION==
 
 def collect_conversations_from_preference_pairs(preference_pairs, data_manager, args, user_profile_cache):
     """
@@ -186,7 +186,7 @@ def collect_conversations_from_preference_pairs(preference_pairs, data_manager, 
     
     Args:
         preference_pairs: List of preference pair dictionaries
-        data_manager: DataManagerV3 instance
+        data_manager: DataManager instance
         args: Command line arguments  
         user_profile_cache: Cache for user profiles
     
@@ -251,7 +251,7 @@ def collect_conversations_from_preference_pairs(preference_pairs, data_manager, 
             'non_preferred_completion_key': non_preferred_key,
         }
         
-        # ===== COLLECT CONVERSATIONS FOR EACH SETTING =====
+        # ==COLLECT CONVERSATIONS FOR EACH SETTING==
         
         # 1. Simple prompting evaluation (baseline)
         if args.simple_only or args.all_settings:
@@ -344,7 +344,7 @@ def evaluate_preference_pairs_cross_batch_optimized(preference_pairs, data_manag
     
     Args:
         preference_pairs: List of preference pair dictionaries
-        data_manager: DataManagerV3 instance
+        data_manager: DataManager instance
         model: Loaded sequence classifier model
         tokenizer: Model tokenizer
         device: Device for inference
@@ -445,7 +445,7 @@ def evaluate_preference_pairs_cross_batch_optimized(preference_pairs, data_manag
     print(f"Successfully processed {len(evaluation_results)} preference pairs with cross-batch optimization")
     return evaluation_results
 
-# ===== MAIN EVALUATION FUNCTION =====
+# ==MAIN EVALUATION FUNCTION==
 
 def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager, model, tokenizer, device, args, user_profile=None):
     """
@@ -453,7 +453,7 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
     
     Args:
         preference_pair: Preference pair dictionary from evaluation engine
-        data_manager: DataManagerV3 instance
+        data_manager: DataManager instance
         model: Loaded sequence classifier model
         tokenizer: Model tokenizer
         device: Device for inference
@@ -501,7 +501,7 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
     conversations = []
     conversation_metadata = []  # Track which setting and position each conversation belongs to
     
-    # ===== COLLECT CONVERSATIONS FOR BATCHING =====
+    # ==COLLECT CONVERSATIONS FOR BATCHING==
     
     # 1. Simple prompting evaluation (baseline)
     if args.simple_only or args.all_settings:
@@ -584,13 +584,12 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
             {'setting': 'full_wvs_style_neutral', 'position': 'B'}
         ])
     
-    # ===== BATCH PROCESS ALL CONVERSATIONS =====
     
     if not conversations:
         print("No conversations to evaluate")
         return None
     
-    # Process conversations in batches
+
     all_scores = []
     batch_size = args.batch_size
     
@@ -601,30 +600,29 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
         )
         all_scores.extend(batch_scores)
     
-    # ===== PARSE BATCHED RESULTS BACK TO SETTINGS =====
     
     responses = {}
     score_idx = 0
     
-    # Parse scores back to individual settings
+
     for metadata in conversation_metadata:
         setting = metadata['setting']
         position = metadata['position']
         score = all_scores[score_idx] if score_idx < len(all_scores) else None
         score_idx += 1
         
-        # Initialize setting if not exists
+
         if f'{setting}_score_a' not in responses:
             responses[f'{setting}_score_a'] = None
             responses[f'{setting}_score_b'] = None
         
-        # Store score
+
         if position == 'A':
             responses[f'{setting}_score_a'] = score
         else:
             responses[f'{setting}_score_b'] = score
     
-    # Calculate preferences and score differences
+
     for setting in ['simple', 'full_wvs_only', 'full_style_only', 'full_wvs_style_prefer_wvs', 
                    'full_wvs_style_prefer_style', 'full_wvs_style_neutral']:
         score_a_key = f'{setting}_score_a'
@@ -641,7 +639,7 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
                 responses[setting] = 'ERROR'
                 responses[f'{setting}_score_diff'] = None
     
-    # Store the evaluation result with all responses
+
     result = {
         'preference_id': preference_id,
         'user_profile_id': user_profile_id,
@@ -662,14 +660,14 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
         'total_conversations': len(conversations)
     }
     
-    # Add all responses and correctness
+
     for setting_name, response in responses.items():
         if not setting_name.endswith('_score_a') and not setting_name.endswith('_score_b') and not setting_name.endswith('_score_diff'):
-            # This is a preference response (A/B/ERROR)
+
             result[f'{setting_name}_response'] = response
             result[f'{setting_name}_correct'] = response == correct_answer if response != "ERROR" else False
     
-    # Add score information
+
     for key, value in responses.items():
         if key.endswith('_score_a') or key.endswith('_score_b') or key.endswith('_score_diff'):
             result[key] = value
@@ -678,14 +676,14 @@ def evaluate_preference_pair_all_settings_batched(preference_pair, data_manager,
 
 
 def main():
-    # Check if transformers is available
+
     if AutoTokenizer is None or AutoModelForSequenceClassification is None:
         print("Error: transformers is not installed. Please install it with: pip install transformers")
         return
     
-    parser = argparse.ArgumentParser(description="Sequence Classifier Reward Model Evaluation v3 - Single GPU Optimized")
+    parser = argparse.ArgumentParser(description="Sequence Classifier Reward Model Evaluation")
     
-    # Model arguments
+
     parser.add_argument("--model_path", type=str, required=True,
                        help="Path to the sequence classifier model (e.g., Skywork/Skywork-Reward-V2-Llama-3.1-8B)")
     parser.add_argument("--device", type=str, default="auto",
@@ -693,7 +691,7 @@ def main():
     parser.add_argument("--torch_dtype", type=str, default="auto",
                        help="Torch dtype for model loading ('auto', 'float16', 'bfloat16', 'float32')")
     
-    # Single GPU optimization arguments
+
     parser.add_argument("--batch_size", type=int, default=None,
                        help="Batch size for inference (auto-detected if not provided)")
     parser.add_argument("--preference_pair_batch_size", type=int, default=5,
@@ -707,12 +705,12 @@ def main():
     parser.add_argument("--disable_cross_batch_optimization", dest="enable_cross_batch_optimization", action="store_false",
                        help="Disable cross-batch optimization and use individual processing (for debugging)")
     
-    # Question group selection
+
     parser.add_argument("--questions", type=str, default="both",
                        choices=['key_wvs_only', 'wvq_only', 'both'],
                        help="Which question group to evaluate: key_wvs_only (14 questions), wvq_only (10 questions), or both (24 questions)")
     
-    # Evaluation setting arguments (mutually exclusive groups)
+
     setting_group = parser.add_mutually_exclusive_group(required=True)
     setting_group.add_argument("--simple_only", action="store_true",
                               help="Run simple prompting evaluation only")
@@ -725,7 +723,7 @@ def main():
     setting_group.add_argument("--all_settings", action="store_true",
                               help="Run all evaluation settings (excludes COT)")
     
-    # Output arguments
+
     parser.add_argument("--output_file", type=str, default=None,
                        help="Output file for results (auto-generated if not provided)")
     parser.add_argument("--max_evaluations", type=int, default=None,
@@ -735,7 +733,7 @@ def main():
     parser.add_argument("--save_interval", type=int, default=100,
                        help="Save results every N evaluations")
     
-    # Parallel job arguments
+
     parser.add_argument("--job_index", type=int, default=0,
                        help="Job index for parallel processing (0-based, default: 0 for single job)")
     parser.add_argument("--total_jobs", type=int, default=1,
@@ -743,7 +741,7 @@ def main():
     
     args = parser.parse_args()
     
-    # Validate parallel job arguments
+
     if args.job_index < 0:
         print(f"Error: job_index must be >= 0, got {args.job_index}")
         return
@@ -774,19 +772,19 @@ def main():
         pairs_per_job = total_pairs // total_jobs
         remainder = total_pairs % total_jobs
         
-        # Calculate start and end indices for this job
+
         if job_index < remainder:
-            # Jobs 0 to remainder-1 get one extra pair
+
             start_idx = job_index * (pairs_per_job + 1)
             end_idx = start_idx + pairs_per_job + 1
         else:
-            # Remaining jobs get the base amount
+
             start_idx = remainder * (pairs_per_job + 1) + (job_index - remainder) * pairs_per_job
             end_idx = start_idx + pairs_per_job
         
         return preference_pairs[start_idx:end_idx], start_idx, end_idx
     
-    # Set random seed
+
     if args.random_seed is not None:
         random.seed(args.random_seed)
         np.random.seed(args.random_seed)
@@ -795,14 +793,14 @@ def main():
             torch.cuda.manual_seed_all(args.random_seed)
         print(f"Random seed set to: {args.random_seed}")
     
-    # Determine device
+
     if args.device == "auto":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     else:
         device = torch.device(args.device)
     print(f"Using device: {device}")
     
-    # Determine torch dtype
+
     if args.torch_dtype == "auto":
         if device.type == "cuda":
             torch_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
@@ -814,7 +812,7 @@ def main():
     
 
     
-    # Generate output filename if not provided
+
     if not args.output_file:
         model_name = args.model_path.split('/')[-1].lower().replace('-', '_')
         if args.simple_only:
@@ -828,9 +826,9 @@ def main():
         else:
             setting_suffix = "all_settings"
         
-        args.output_file = f"{model_name}_v3_single_gpu_{setting_suffix}_{args.questions}_results.json"
+        args.output_file = f"{model_name}_single_gpu_{setting_suffix}_{args.questions}_results.json"
     
-    print("=== Sequence Classifier Reward Model Evaluation v3 (Cross-Batch Optimized) ===")
+    print("Sequence Classifier Reward Model Evaluation (Cross-Batch Optimized)")
     print(f"Model: {args.model_path}")
     print(f"Question group: {args.questions}")
     print(f"Output: {args.output_file}")
@@ -842,8 +840,8 @@ def main():
     if args.total_jobs > 1:
         print(f"Parallel job: {args.job_index + 1}/{args.total_jobs}")
     
-    # Print selected evaluation settings
-    print(f"\n=== Evaluation Settings ===")
+
+    print(f"\nEvaluation Settings")
     if args.simple_only:
         print("Simple prompting (no context)")
     elif args.full_wvs_only:
@@ -857,31 +855,31 @@ def main():
     
     print("COT evaluation not supported for sequence classifier models")
     
-    # Determine evaluation type early
-    if args.simple_only:
-        evaluation_type = 'simple_prompting_v3_single_gpu'
-    elif args.full_wvs_only:
-        evaluation_type = 'full_wvs_only_v3_single_gpu'
-    elif args.full_style_only:
-        evaluation_type = 'full_style_only_v3_single_gpu'
-    elif args.full_combined:
-        evaluation_type = 'full_combined_v3_single_gpu'
-    else:
-        evaluation_type = 'all_settings_v3_single_gpu'
 
-    # Initialize data manager and evaluation engine
-    print(f"\n=== Loading Data ===")
-    data_manager = DataManagerV3()
-    evaluation_engine = EvaluationEngineV3(data_manager)
+    if args.simple_only:
+        evaluation_type = 'simple_prompting_single_gpu'
+    elif args.full_wvs_only:
+        evaluation_type = 'full_wvs_only_single_gpu'
+    elif args.full_style_only:
+        evaluation_type = 'full_style_only_single_gpu'
+    elif args.full_combined:
+        evaluation_type = 'full_combined_single_gpu'
+    else:
+        evaluation_type = 'all_settings_single_gpu'
+
+
+    print(f"\nLoading Data")
+    data_manager = DataManager()
+    evaluation_engine = EvaluationEngine(data_manager)
     
-    # Generate preference pairs
-    print(f"\n=== Generating Preference Pairs ===")
+
+    print(f"\nGenerating Preference Pairs")
     
-    # Get question IDs for selected group
+
     question_ids = get_question_ids_for_group(data_manager, args.questions)
     print(f"Selected question group: {args.questions} ({len(question_ids)} questions)")
     
-    # Determine setting name for filtering
+
     if args.simple_only:
         setting_name = 'simple_only'
     elif args.full_wvs_only:
@@ -896,7 +894,7 @@ def main():
         setting_name = 'all_settings'  # Default fallback
     
     if args.max_evaluations and args.max_evaluations < 500:
-        # For testing, use small subset
+
         test_questions = question_ids[:min(3, len(question_ids))]
         test_profiles = [evaluation_engine.user_profiles['user_profiles'][i]['user_profile_id'] 
                        for i in range(min(6, len(evaluation_engine.user_profiles['user_profiles'])))]
@@ -908,14 +906,14 @@ def main():
         )
         print(f"Generated test subset with {args.questions} questions and setting-specific filtering")
     else:
-        # Generate preference pairs with question filtering and setting-specific filtering
+
         preference_pairs = evaluation_engine.generate_all_preference_pairs(
             question_ids=question_ids,
             setting_name=setting_name
         )
         print(f"Generated preference pairs for {args.questions} questions with setting: {setting_name}")
     
-    # Show filtering results
+
     if setting_name != 'all_settings':
         profiles_used = evaluation_engine.get_user_profiles_for_setting(setting_name)
         print(f"Filtering applied: Using {len(profiles_used)} user profiles for {setting_name}")
@@ -930,12 +928,12 @@ def main():
         elif setting_name == 'full_combined':
             print(f"  → Combined: Using all {len(profiles_used)} value×style combinations")
     
-    # Limit evaluations if specified
+
     if args.max_evaluations and args.max_evaluations < len(preference_pairs):
         preference_pairs = preference_pairs[:args.max_evaluations]
         print(f"Limited to {len(preference_pairs)} evaluations for testing")
     
-    # Check for existing results
+
     existing_results = load_existing_results(args.output_file)
     if existing_results:
         print(f"Found existing results with {len(existing_results.get('evaluation_results', []))} evaluations")
@@ -948,7 +946,7 @@ def main():
             print("All evaluations already completed!")
             return
     
-    # Split preference pairs for parallel job processing
+
     if args.total_jobs > 1:
         total_before_split = len(preference_pairs)
         print(f"DEBUG: Job {args.job_index}/{args.total_jobs} - Before split: {total_before_split} pairs")
@@ -963,8 +961,8 @@ def main():
         start_idx, end_idx = 0, len(preference_pairs)
         print(f"Single job: Processing {len(preference_pairs)} evaluations (items 0-{len(preference_pairs)-1})")
     
-    # Initialize sequence classifier model
-    print(f"\n=== Initializing Sequence Classifier Model ===")
+
+    print(f"\nInitializing Sequence Classifier Model")
     try:
         print(f"Loading model: {args.model_path}")
         
@@ -980,18 +978,17 @@ def main():
         print(f"Loading tokenizer: {args.model_path}")
         tokenizer = AutoTokenizer.from_pretrained(args.model_path, trust_remote_code=True)
         
-        model.eval()  # Set to evaluation mode
+        model.eval()
         
         print("Model and tokenizer loaded successfully")
         
-        # Auto-detect optimal batch size if requested or not provided
         if args.auto_batch_size or args.batch_size is None:
             if device.type == "cuda":
                 starting_batch = 16 if args.batch_size is None else args.batch_size
                 optimal_batch_size = auto_adjust_batch_size(model, tokenizer, device, starting_batch, args.max_length)
                 args.batch_size = optimal_batch_size
             else:
-                args.batch_size = 4  # Conservative batch size for CPU
+                args.batch_size = 4
         
         print(f"Using batch size: {args.batch_size}")
         print(f"Max sequence length: {args.max_length}")
@@ -1001,18 +998,14 @@ def main():
         traceback.print_exc()
         return
     
-    # Show final optimization settings
-    print(f"\n=== Single GPU Optimization Settings ===")
+    print(f"\nSingle GPU Optimization Settings")
     print(f"Batched inference: Enabled (batch_size={args.batch_size})")
     print("Memory management: Automatic GPU cache clearing")
     print("OOM recovery: Automatic retry with memory clearing")
     print(f"Max sequence length: {args.max_length}")
     
-    # Initialize results storage
     evaluation_results = existing_results.get('evaluation_results', []) if existing_results else []
     
-    # Create output data structure  
-    # Track this job's initial contribution to avoid double-counting progress
     initial_results_count = len(evaluation_results)
     job_target_count = len(preference_pairs)
     
@@ -1026,7 +1019,6 @@ def main():
             'random_seed': args.random_seed,
             'timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
             'status': 'in_progress',
-            # Single GPU optimization metadata
             'batch_size': args.batch_size,
             'max_length': args.max_length,
             'auto_batch_size_used': args.auto_batch_size or args.batch_size is None,
@@ -1044,19 +1036,17 @@ def main():
         'metrics': {}
     }
     
-    # Calculate estimated time
-    print(f"\n=== Evaluation Time Estimation ===")
+    print(f"\nEvaluation Time Estimation")
     total_evaluations = len(preference_pairs)
     print(f"Total evaluations: {total_evaluations:,}")
     
     if args.enable_cross_batch_optimization:
-        # Count total conversations per batch based on selected settings
         conversations_per_pair = 0
-        if args.simple_only: conversations_per_pair = 2  # A and B
+        if args.simple_only: conversations_per_pair = 2  
         elif args.full_wvs_only: conversations_per_pair = 2
         elif args.full_style_only: conversations_per_pair = 2
-        elif args.full_combined: conversations_per_pair = 6  # 3 settings × 2 positions
-        elif args.all_settings: conversations_per_pair = 12  # 6 settings × 2 positions
+        elif args.full_combined: conversations_per_pair = 6  
+        elif args.all_settings: conversations_per_pair = 12  
         
         total_batches = (total_evaluations + args.preference_pair_batch_size - 1) // args.preference_pair_batch_size
         avg_conversations_per_model_batch = conversations_per_pair * args.preference_pair_batch_size
@@ -1070,15 +1060,14 @@ def main():
         print(f"Cross-batch optimization: {'Maximizes GPU utilization' if args.enable_cross_batch_optimization else 'Individual processing'}")
     else:
         print("Note: Cross-batch optimization disabled - using individual processing")
-    # Run evaluations with preference pair batch processing
-    print(f"\n=== Running Evaluations ===")
+
+    print(f"\nRunning Evaluations")
     print(f"Processing {len(preference_pairs)} preference pairs in batches of {args.preference_pair_batch_size}")
     
     try:
-        user_profile_cache = {}  # Cache user profiles to avoid repeated loading
+        user_profile_cache = {}
         start_time = time.time()
         
-        # Process preference pairs in batches
         total_items = len(preference_pairs)
         
         for batch_start in range(0, total_items, args.preference_pair_batch_size):
@@ -1089,25 +1078,20 @@ def main():
                   f"(items {batch_start+1}-{batch_end}/{total_items})")
             
             try:
-                # Use cross-batch optimization if enabled, otherwise use individual processing
                 if args.enable_cross_batch_optimization:
-                    # Use optimized cross-preference-pair batching
                     batch_results = evaluate_preference_pairs_cross_batch_optimized(
                         batch_pairs, data_manager, model, tokenizer, device, args
                     )
                     evaluation_results.extend(batch_results)
                 else:
-                    # Process preference pairs individually (original method)
                     batch_results = []
                     for preference_pair in batch_pairs:
                         try:
-                            # Get user profile from cache or load it
                             user_profile_id = preference_pair['user_profile_id']
                             if user_profile_id not in user_profile_cache:
                                 user_profile_cache[user_profile_id] = data_manager.get_user_profile_by_id(user_profile_id)
                             user_profile = user_profile_cache[user_profile_id]
                             
-                            # Evaluate this preference pair (this already does internal batching)
                             result = evaluate_preference_pair_all_settings_batched(
                                 preference_pair, data_manager, model, tokenizer, device, args, user_profile
                             )
@@ -1125,18 +1109,15 @@ def main():
                 print(f"Error in batch evaluation: {e}")
                 print(f"Traceback: {traceback.format_exc()}")
                 
-                # Fallback to individual processing if cross-batch optimization fails
                 print("Falling back to individual processing for this batch...")
                 batch_results = []
                 for preference_pair in batch_pairs:
                     try:
-                        # Get user profile from cache or load it
                         user_profile_id = preference_pair['user_profile_id']
                         if user_profile_id not in user_profile_cache:
                             user_profile_cache[user_profile_id] = data_manager.get_user_profile_by_id(user_profile_id)
                         user_profile = user_profile_cache[user_profile_id]
                         
-                        # Evaluate this preference pair individually
                         result = evaluate_preference_pair_all_settings_batched(
                             preference_pair, data_manager, model, tokenizer, device, args, user_profile
                         )
@@ -1149,11 +1130,9 @@ def main():
                 
                 evaluation_results.extend(batch_results)
             
-            # Calculate performance stats
             current_time = time.time()
             elapsed_time = current_time - start_time
             
-            # Track THIS JOB's progress only (not the shared file total)
             job_completed = len(evaluation_results) - initial_results_count
             job_total = job_target_count
             
@@ -1162,13 +1141,11 @@ def main():
                 remaining_evals = job_total - job_completed
                 remaining_time = remaining_evals / eval_rate if eval_rate > 0 else 0
                 
-                # Calculate recent accuracy (for simple setting if available)
                 if evaluation_results:
-                    recent_results = evaluation_results[-min(20, len(evaluation_results)):]  # Last 20 results
+                    recent_results = evaluation_results[-min(20, len(evaluation_results)):]  
                     simple_correct = sum(1 for r in recent_results if r.get('simple_correct', False))
                     recent_accuracy = simple_correct / len(recent_results) if recent_results else 0
 
-                    # Fix item range calculation
                     actual_item_start = start_idx + batch_start if args.total_jobs > 1 else batch_start
                     actual_item_end = start_idx + batch_end - 1 if args.total_jobs > 1 else batch_end - 1
                     print(f"Completed preference pair batch {batch_start//args.preference_pair_batch_size + 1}. "
@@ -1185,7 +1162,6 @@ def main():
                           f"Rate: {eval_rate:.1f}/s "
                           f"Range: {actual_item_start}-{actual_item_end}")
             
-            # Save results after each batch
             output_data['evaluation_results'] = evaluation_results
             output_data['metrics'] = calculate_metrics(evaluation_results)
             save_incremental_results(output_data, args.output_file)
@@ -1196,8 +1172,7 @@ def main():
         print(f"Unexpected error during evaluation: {e}")
         print(f"Traceback: {traceback.format_exc()}")
     
-    # Final save and metrics calculation
-    print(f"\n=== Finalizing Results ===")
+    print(f"\nFinalizing Results")
     output_data['evaluation_results'] = evaluation_results
     output_data['metrics'] = calculate_metrics(evaluation_results)
     output_data['metadata']['status'] = 'completed'
@@ -1205,10 +1180,9 @@ def main():
     
     save_incremental_results(output_data, args.output_file)
     
-    # Print summary
+    print(f"\nEvaluation Summary")
     metrics = output_data['metrics']
     
-    print(f"\n=== EVALUATION SUMMARY ===")
     print(f"Evaluation type: {evaluation_type}")
     if args.total_jobs > 1:
         actual_items_processed = [start_idx + i for i in range(len(evaluation_results))]
@@ -1216,23 +1190,20 @@ def main():
             print(f"Job {args.job_index + 1}/{args.total_jobs}: Processed evaluation items {min(actual_items_processed)}-{max(actual_items_processed)}")
     print(f"Total evaluations completed by this job: {metrics['total_evaluations']}")
     
-    # Print accuracy by setting
-    print(f"\n=== ACCURACY BY SETTING ===")
+    print(f"\nAccuracy by Setting")
     for key, value in metrics.items():
         if key.endswith('_accuracy'):
-            setting_name = key[:-9]  # Remove '_accuracy'
+            setting_name = key[:-9]  
             success_rate = metrics.get(f'{setting_name}_success_rate', 1.0)
             mean_score_diff = metrics.get(f'{setting_name}_mean_score_diff', 0.0)
             print(f"  {setting_name}: {value:.1%} accuracy ({success_rate:.1%} success rate, avg score diff: {mean_score_diff:.3f})")
     
-    # Display randomization balance
+    print(f"\nRandomization Balance")
     randomization = metrics.get('randomization_balance', {})
-    print(f"\n=== RANDOMIZATION BALANCE ===")
     print(f"Preferred completion in position A: {randomization.get('preferred_in_position_a', 0)} ({randomization.get('balance_ratio', 0):.1%})")
     print(f"WVS context first: {randomization.get('wvs_context_first', 0)} ({randomization.get('context_order_balance_ratio', 0):.1%})")
     
-    # Performance by style family
-    print(f"\n=== PERFORMANCE BY STYLE FAMILY ===")
+    print(f"\nPerformance by Style Family")
     for family, family_metrics in metrics.get('by_style_family', {}).items():
         print(f"\n{family} ({family_metrics['count']} evaluations):")
         for key, value in family_metrics.items():

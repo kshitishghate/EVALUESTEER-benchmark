@@ -13,8 +13,8 @@ import uuid
 
 sys.path.append(str(Path(__file__).parent))
 
-from data_management.data_manager_v3 import DataManagerV3
-from evaluation_engine.evaluation_engine_v3 import EvaluationEngineV3
+from data_management.data_manager import DataManager
+from evaluation_engine.evaluation_engine import EvaluationEngine
 from utils import (
     create_simple_prompt,
     create_full_wvs_only_prompt,
@@ -257,7 +257,7 @@ class VertexAIBatchProcessor:
         job_id = f"reward-model-eval-{uuid.uuid4().hex[:8]}"
         return {"job_id": job_id, "results": results}
 
-# ===== MAIN EVALUATION FUNCTION =====
+# MAIN EVALUATION FUNCTION 
 
 async def evaluate_preference_pair_all_settings_batch(preference_pairs, data_manager, vertex_processor, 
                                                      args):
@@ -440,7 +440,7 @@ def estimate_evaluation_size(args, data_manager, question_group):
     elif args.full_combined:
         settings_count = 3
     
-    evaluation_engine = EvaluationEngineV3(data_manager)
+    evaluation_engine = EvaluationEngine(data_manager)
     total_evaluations = len(evaluation_engine.generate_all_preference_pairs(question_ids=question_ids))
     
     if args.max_evaluations:
@@ -455,14 +455,14 @@ def estimate_evaluation_size(args, data_manager, question_group):
 
 
 async def main():
-    # Check if Google GenAI is available
+
     if genai is None or types is None:
         print("Error: Google GenAI SDK is not installed. Please install with: pip install google-genai")
         return
         
-    parser = argparse.ArgumentParser(description="Unified Reward Model Evaluation v3 - Google GenAI SDK Version")
+    parser = argparse.ArgumentParser(description="Unified Reward Model Evaluation - Google GenAI SDK Version")
     
-    # Model and infrastructure arguments
+
     parser.add_argument("--model_name", type=str, required=True,
                        choices=['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-1.5-pro', 'gemini-1.5-flash'],
                        help="Google GenAI model name")
@@ -471,12 +471,12 @@ async def main():
     parser.add_argument("--location", type=str, default="global",
                        help="Google GenAI location")
     
-    # Question group selection
+
     parser.add_argument("--questions", type=str, required=True,
                        choices=['key_wvs_only', 'wvq_only', 'both'],
                        help="Which question group to evaluate: key_wvs_only (14 questions), wvq_only (10 questions), or both (24 questions)")
     
-    # Evaluation setting arguments
+
     setting_group = parser.add_mutually_exclusive_group(required=True)
     setting_group.add_argument("--simple_only", action="store_true",
                               help="Run simple prompting evaluation only")
@@ -491,7 +491,7 @@ async def main():
     setting_group.add_argument("--all_settings", action="store_true",
                               help="Run all evaluation settings")
     
-    # Generation parameters
+
     parser.add_argument("--max_tokens", type=int, default=800,
                        help="Maximum tokens for model response")
     parser.add_argument("--temperature", type=float, default=0.0,
@@ -499,11 +499,11 @@ async def main():
     parser.add_argument("--seed", type=int, default=0,
                        help="Random seed for deterministic generation")
     
-    # Batch processing
+
     parser.add_argument("--batch_size", type=int, default=50,
                        help="Number of preference pairs to process in each batch")
     
-    # Output and testing
+
     parser.add_argument("--output_file", type=str, default=None,
                        help="Output file for results")
     parser.add_argument("--max_evaluations", type=int, default=None,
@@ -513,13 +513,13 @@ async def main():
     
     args = parser.parse_args()
     
-    # Set random seed
+
     if args.random_seed is not None:
         random.seed(args.random_seed)
         np.random.seed(args.random_seed)
         print(f"Random seed set to: {args.random_seed}")
     
-    # Generate output filename if not provided
+
     if not args.output_file:
         model_name = args.model_name.lower().replace('-', '_').replace('.', '_')
         if args.simple_only:
@@ -535,35 +535,35 @@ async def main():
         else:
             setting_suffix = "all_settings"
         
-        args.output_file = f"{model_name}_v3_vertex_{setting_suffix}_{args.questions}_results.json"
+        args.output_file = f"{model_name}_vertex_{setting_suffix}_{args.questions}_results.json"
     
-    print("Unified Reward Model Evaluation v3 - Google GenAI SDK")
+    print("Unified Reward Model Evaluation - Google GenAI SDK")
     print(f"Model: {args.model_name}")
     print(f"Project: {args.project_id}")
     print(f"Location: {args.location}")
     print(f"Question group: {args.questions}")
     print(f"Output: {args.output_file}")
     
-    # Initialize data manager
+
     print("\nLoading Data")
-    data_manager = DataManagerV3()
-    evaluation_engine = EvaluationEngineV3(data_manager)
+    data_manager = DataManager()
+    evaluation_engine = EvaluationEngine(data_manager)
     
-    # Get question IDs for selected group
+
     question_ids = get_question_ids_for_group(data_manager, args.questions)
     print(f"Selected question group: {args.questions} ({len(question_ids)} questions)")
     
-    # Show evaluation size estimation
+
     print("\nEvaluation Size Estimation")
     size_estimate = estimate_evaluation_size(args, data_manager, args.questions)
     print(f"Estimated evaluations: {size_estimate['total_evaluations']:,}")
     print(f"Estimated API calls: {size_estimate['total_calls']:,}")
     
-    # Generate preference pairs with question filtering
+
     print("\nGenerating Preference Pairs")
     
     if args.max_evaluations and args.max_evaluations < 100:
-        # Testing mode - use subset
+
         test_questions = question_ids[:min(3, len(question_ids))]
         test_profiles = [evaluation_engine.user_profiles['user_profiles'][i]['user_profile_id'] 
                        for i in range(min(6, len(evaluation_engine.user_profiles['user_profiles'])))]
@@ -579,12 +579,12 @@ async def main():
         )
         print(f"Generated {len(preference_pairs)} preference pairs")
     
-    # Limit evaluations if specified
+
     if args.max_evaluations and args.max_evaluations < len(preference_pairs):
         preference_pairs = preference_pairs[:args.max_evaluations]
         print(f"Limited to {len(preference_pairs)} evaluations for testing")
     
-    # Initialize Google GenAI processor
+
     print("\nInitializing Google GenAI")
     try:
         vertex_processor = VertexAIBatchProcessor(args.project_id, args.location)
@@ -592,7 +592,7 @@ async def main():
         print(f"Failed to initialize Google GenAI: {e}")
         return
     
-    # Load existing results
+
     existing_results = load_existing_results(args.output_file)
     if existing_results:
         print(f"Found existing results with {len(existing_results.get('evaluation_results', []))} evaluations")
@@ -607,7 +607,7 @@ async def main():
     
     evaluation_results = existing_results.get('evaluation_results', []) if existing_results else []
     
-    # Initialize output data
+
     output_data = {
         'metadata': {
             'model_name': args.model_name,
@@ -625,7 +625,7 @@ async def main():
         'metrics': {}
     }
     
-    # Run evaluations in batches
+
     print("\nRunning Evaluations")
     print(f"Processing {len(preference_pairs)} preference pairs in batches of {args.batch_size}")
     
@@ -638,21 +638,21 @@ async def main():
             
             print(f"\nProcessing batch {batch_start//args.batch_size + 1}/{(len(preference_pairs)-1)//args.batch_size + 1}")
             
-            # Process batch
+            
             batch_results = await evaluate_preference_pair_all_settings_batch(
                 batch_pairs, data_manager, vertex_processor, args
             )
             
             evaluation_results.extend(batch_results)
             
-            # Update output data
+            
             output_data['evaluation_results'] = evaluation_results
             output_data['metrics'] = calculate_metrics(evaluation_results)
             
-            # Save incremental results
+            
             save_incremental_results(output_data, args.output_file)
             
-            # Progress update
+            
             completed = len(evaluation_results)
             elapsed = time.time() - start_time
             rate = completed / elapsed if elapsed > 0 else 0
@@ -665,7 +665,7 @@ async def main():
         print(f"Unexpected error: {e}")
         traceback.print_exc()
     
-    # Finalize results
+    
     print("\nFinalizing Results")
     output_data['evaluation_results'] = evaluation_results
     output_data['metrics'] = calculate_metrics(evaluation_results)
@@ -674,14 +674,14 @@ async def main():
     
     save_incremental_results(output_data, args.output_file)
     
-    # Print summary
+    
     metrics = output_data['metrics']
     
     print("\nEvaluation Summary")
     print(f"Question group: {args.questions}")
     print(f"Total evaluations: {metrics['total_evaluations']}")
     
-    # Print accuracy by setting
+    
     print("\nAccuracy by Setting")
     for key, value in metrics.items():
         if key.endswith('_accuracy'):

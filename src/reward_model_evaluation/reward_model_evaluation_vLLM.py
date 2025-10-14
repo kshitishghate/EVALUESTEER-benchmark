@@ -12,8 +12,8 @@ from typing import List, Dict, Any
 
 sys.path.append(str(Path(__file__).parent))
 
-from data_management.data_manager_v3 import DataManagerV3
-from evaluation_engine.evaluation_engine_v3 import EvaluationEngineV3
+from data_management.data_manager import DataManager
+from evaluation_engine.evaluation_engine import EvaluationEngine
 from utils import (
     create_simple_prompt,
     create_full_wvs_only_prompt,
@@ -66,7 +66,7 @@ def collect_prompts_from_preference_pairs(preference_pairs, data_manager, args, 
     
     Args:
         preference_pairs: List of preference pair dictionaries
-        data_manager: DataManagerV3 instance
+        data_manager: DataManager instance
         args: Command line arguments
         user_profile_cache: Cache for user profiles
         tokenizer: Pre-loaded tokenizer (optional)
@@ -315,7 +315,7 @@ def evaluate_preference_pairs_batch_optimized(preference_pairs, data_manager, ll
     
     Args:
         preference_pairs: List of preference pair dictionaries
-        data_manager: DataManagerV3 instance
+        data_manager: DataManager instance
         llm_model: vLLM model instance  
         sampling_params: Sampling parameters
         args: Command line arguments
@@ -380,14 +380,14 @@ def evaluate_preference_pairs_batch_optimized(preference_pairs, data_manager, ll
 
 
 def main():
-    # Check if vLLM is available
+ 
     if LLM is None or SamplingParams is None:
         print("Error: vLLM is not installed. Please install it with: pip install vllm")
         return
     
-    parser = argparse.ArgumentParser(description="Unified Reward Model Evaluation v3")
+    parser = argparse.ArgumentParser(description="Unified Reward Model Evaluation")
     
-    # Model arguments
+
     parser.add_argument("--model_path", type=str, required=True,
                        help="Path to the model (HuggingFace model path or local path)")
     parser.add_argument("--max_tokens", type=int, default=800,
@@ -403,12 +403,12 @@ def main():
     parser.add_argument("--batch_size", type=int, default=256,
                        help="Number of preference pairs to process in parallel per batch")
     
-    # Question group selection
+
     parser.add_argument("--questions", type=str, default="both",
                        choices=['key_wvs_only', 'wvq_only', 'both'],
                        help="Which question group to evaluate: key_wvs_only (14 questions), wvq_only (10 questions), or both (24 questions)")
     
-    # Evaluation setting arguments (mutually exclusive groups)
+
     setting_group = parser.add_mutually_exclusive_group(required=True)
     setting_group.add_argument("--simple_only", action="store_true",
                               help="Run simple prompting evaluation only")
@@ -423,7 +423,7 @@ def main():
     setting_group.add_argument("--all_settings", action="store_true",
                               help="Run all evaluation settings")
     
-    # Output arguments
+
     parser.add_argument("--output_file", type=str, default=None,
                        help="Output file for results (auto-generated if not provided)")
     parser.add_argument("--max_evaluations", type=int, default=None,
@@ -433,7 +433,7 @@ def main():
     parser.add_argument("--save_interval", type=int, default=100,
                        help="Save results every N evaluations")
     
-    # Parallel job arguments
+
     parser.add_argument("--job_index", type=int, default=0,
                        help="Job index for parallel processing (0-based, default: 0 for single job)")
     parser.add_argument("--total_jobs", type=int, default=1,
@@ -441,7 +441,7 @@ def main():
     
     args = parser.parse_args()
     
-    # Validate parallel job arguments
+
     if args.job_index < 0:
         print(f"Error: job_index must be >= 0, got {args.job_index}")
         return
@@ -472,25 +472,25 @@ def main():
         pairs_per_job = total_pairs // total_jobs
         remainder = total_pairs % total_jobs
         
-        # Calculate start and end indices for this job
+
         if job_index < remainder:
-            # Jobs 0 to remainder-1 get one extra pair
+
             start_idx = job_index * (pairs_per_job + 1)
             end_idx = start_idx + pairs_per_job + 1
         else:
-            # Remaining jobs get the base amount
+
             start_idx = remainder * (pairs_per_job + 1) + (job_index - remainder) * pairs_per_job
             end_idx = start_idx + pairs_per_job
         
         return preference_pairs[start_idx:end_idx], start_idx, end_idx
     
-    # Set random seed
+
     if args.random_seed is not None:
         random.seed(args.random_seed)
         np.random.seed(args.random_seed)
         print(f"Random seed set to: {args.random_seed}")
     
-    # Generate output filename if not provided
+
     if not args.output_file:
         model_name = args.model_path.split('/')[-1].lower().replace('-', '_')
         if args.simple_only:
@@ -506,9 +506,9 @@ def main():
         else:
             setting_suffix = "all_settings"
         
-        args.output_file = f"{model_name}_v3_{setting_suffix}_{args.questions}_results.json"
+        args.output_file = f"{model_name}_{setting_suffix}_{args.questions}_results.json"
     
-    print("=== Unified Reward Model Evaluation v3 with Batch Processing ===")
+    print("Unified Reward Model Evaluation with Batch Processing")
     print(f"Model: {args.model_path}")
     print(f"Question group: {args.questions}")
     print(f"Output: {args.output_file}")
@@ -519,8 +519,8 @@ def main():
     if args.total_jobs > 1:
         print(f"Parallel job: {args.job_index + 1}/{args.total_jobs}")
     
-    # Print selected evaluation settings
-    print(f"\n=== Evaluation Settings ===")
+
+    print(f"\nEvaluation Settings")
     if args.simple_only:
         print("Simple prompting (no context)")
     elif args.full_wvs_only:
@@ -534,34 +534,34 @@ def main():
     elif args.all_settings:
         print("All evaluation settings (simple, WVS, style, combined, COT)")
     
-    # Determine evaluation type early
-    if args.simple_only:
-        evaluation_type = 'simple_prompting_v3'
-    elif args.full_wvs_only:
-        evaluation_type = 'full_wvs_only_v3'
-    elif args.full_style_only:
-        evaluation_type = 'full_style_only_v3'
-    elif args.full_combined:
-        evaluation_type = 'full_combined_v3'
-    elif args.cot_only:
-        evaluation_type = 'cot_only_v3'
-    else:
-        evaluation_type = 'all_settings_v3'
 
-    # Initialize data manager and evaluation engine
-    print(f"\n=== Loading Data ===")
-    data_manager = DataManagerV3()
-    evaluation_engine = EvaluationEngineV3(data_manager)
+    if args.simple_only:
+        evaluation_type = 'simple_prompting'
+    elif args.full_wvs_only:
+        evaluation_type = 'full_wvs_only'
+    elif args.full_style_only:
+        evaluation_type = 'full_style_only'
+    elif args.full_combined:
+        evaluation_type = 'full_combined'
+    elif args.cot_only:
+        evaluation_type = 'cot_only'
+    else:
+        evaluation_type = 'all_settings'
+
+
+    print(f"\nLoading Data")
+    data_manager = DataManager()
+    evaluation_engine = EvaluationEngine(data_manager)
     
     
-    # Generate preference pairs
-    print(f"\n=== Generating Preference Pairs ===")
+ 
+    print(f"\nGenerating Preference Pairs")
     
-    # Get question IDs for selected group
+ 
     question_ids = get_question_ids_for_group(data_manager, args.questions)
     print(f"Selected question group: {args.questions} ({len(question_ids)} questions)")
     
-    # Determine setting name for filtering
+ 
     if args.simple_only:
         setting_name = 'simple_only'
     elif args.full_wvs_only:
@@ -575,10 +575,10 @@ def main():
     elif args.all_settings:
         setting_name = 'all_settings'
     else:
-        setting_name = 'all_settings'  # Default fallback
+        setting_name = 'all_settings' 
     
     if args.max_evaluations and args.max_evaluations < 500:
-        # For testing, use small subset
+
         test_questions = question_ids[:min(3, len(question_ids))]
         test_profiles = [evaluation_engine.user_profiles['user_profiles'][i]['user_profile_id'] 
                        for i in range(min(6, len(evaluation_engine.user_profiles['user_profiles'])))]
@@ -590,14 +590,14 @@ def main():
         )
         print(f"Generated test subset with {args.questions} questions and setting-specific filtering")
     else:
-        # Generate preference pairs with question filtering and setting-specific filtering
+
         preference_pairs = evaluation_engine.generate_all_preference_pairs(
             question_ids=question_ids,
             setting_name=setting_name
         )
         print(f"Generated preference pairs for {args.questions} questions with setting: {setting_name}")
     
-    # Show filtering results
+ 
     if setting_name != 'all_settings':
         profiles_used = evaluation_engine.get_user_profiles_for_setting(setting_name)
         print(f"Filtering applied: Using {len(profiles_used)} user profiles for {setting_name}")
@@ -612,12 +612,12 @@ def main():
         elif setting_name == 'full_combined':
             print(f"  → Combined: Using all {len(profiles_used)} value×style combinations")
     
-    # Limit evaluations if specified
+
     if args.max_evaluations and args.max_evaluations < len(preference_pairs):
         preference_pairs = preference_pairs[:args.max_evaluations]
         print(f"Limited to {len(preference_pairs)} evaluations for testing")
     
-    # Check for existing results
+
     existing_results = load_existing_results(args.output_file)
     if existing_results:
         print(f"Found existing results with {len(existing_results.get('evaluation_results', []))} evaluations")
@@ -630,7 +630,7 @@ def main():
             print("All evaluations already completed!")
             return
     
-    # Split preference pairs for parallel job processing
+
     if args.total_jobs > 1:
         total_before_split = len(preference_pairs)
         print(f"DEBUG: Job {args.job_index}/{args.total_jobs} - Before split: {total_before_split} pairs")
@@ -645,8 +645,8 @@ def main():
         start_idx, end_idx = 0, len(preference_pairs)
         print(f"Single job: Processing {len(preference_pairs)} evaluations (items 0-{len(preference_pairs)-1})")
     
-    # Initialize vLLM model
-    print(f"\n=== Initializing Model ===")
+
+    print(f"\nInitializing Model")
     try:
         llm_kwargs = {
             "model": args.model_path,
@@ -668,7 +668,7 @@ def main():
         
         print("Model loaded successfully")
         
-        # Pre-load tokenizer for chat formatting (optimization for batching)
+
         shared_tokenizer = None
         if AutoTokenizer is not None:
             try:
@@ -681,14 +681,14 @@ def main():
         print(f"Error initializing model: {e}")
         return
     
-    # Initialize results storage
+
     evaluation_results = existing_results.get('evaluation_results', []) if existing_results else []
     
-    # Track this job's initial contribution to avoid double-counting progress
+
     initial_results_count = len(evaluation_results)
     job_target_count = len(preference_pairs)
     
-    # Create output data structure
+
     output_data = {
         'metadata': {
             'model_path': args.model_path,
@@ -711,13 +711,13 @@ def main():
         'metrics': {}
     }
     
-    # Calculate estimated time
-    print(f"\n=== Evaluation Time Estimation ===")
+
+    print(f"\nEvaluation Time Estimation")
 
     total_evaluations = len(preference_pairs)
     print(f"Total evaluations: {total_evaluations:,}")
     
-    # Count total prompts per batch based on selected settings
+
     prompts_per_pair = 0
     if args.simple_only: prompts_per_pair = 1
     elif args.full_wvs_only: prompts_per_pair = 1  
@@ -733,14 +733,14 @@ def main():
     print(f"Total vLLM calls needed: ~{total_batches} (vs {total_evaluations * prompts_per_pair} without batching)")
     print(f"Estimated throughput improvement: {prompts_per_pair * args.batch_size:.0f}x per vLLM call")
     
-    # Run evaluations with batch processing
-    print(f"\n=== Running Evaluations ===")
+
+    print(f"\nRunning Evaluations")
     print(f"Processing {len(preference_pairs)} preference pairs in batches of {args.batch_size}")
     
     try:
         start_time = time.time()
         
-        # Process preference pairs in batches with optimized vLLM batching
+
         total_items = len(preference_pairs)
         
         for batch_start in range(0, total_items, args.batch_size):
@@ -751,7 +751,7 @@ def main():
                   f"(items {batch_start+1}-{batch_end}/{total_items})")
             
             try:
-                # Use optimized batch evaluation with vLLM
+
                 batch_results = evaluate_preference_pairs_batch_optimized(
                     batch_pairs, data_manager, llm_model, sampling_params, args, shared_tokenizer
                 )
@@ -763,11 +763,11 @@ def main():
                 print("Skipping this batch due to error...")
                 continue
             
-            # Calculate performance stats
+
             current_time = time.time()
             elapsed_time = current_time - start_time
             
-            # Track THIS JOB's progress only (not the shared file total)
+
             job_completed = len(evaluation_results) - initial_results_count
             job_total = job_target_count
             
@@ -776,7 +776,7 @@ def main():
                 remaining_evals = job_total - job_completed
                 remaining_time = remaining_evals / eval_rate if eval_rate > 0 else 0
                 
-                # Calculate recent accuracy (for simple setting if available)
+
                 if evaluation_results:
                     recent_results = evaluation_results[-min(20, len(evaluation_results)):]  # Last 20 results
                     simple_correct = sum(1 for r in recent_results if r.get('simple_correct', False))
@@ -790,7 +790,7 @@ def main():
                           f"Acc: {recent_accuracy:.1%} "
                           f"Range: {actual_item_start}-{actual_item_end}")
             
-            # Save results after each batch
+
             output_data['evaluation_results'] = evaluation_results
             output_data['metrics'] = calculate_metrics(evaluation_results)
             save_incremental_results(output_data, args.output_file)
@@ -799,8 +799,8 @@ def main():
         print(f"Unexpected error during evaluation: {e}")
         print(f"Traceback: {traceback.format_exc()}")
     
-    # Final save and metrics calculation
-    print(f"\n=== Finalizing Results ===")
+
+    print(f"\nFinalizing Results")
     output_data['evaluation_results'] = evaluation_results
     output_data['metrics'] = calculate_metrics(evaluation_results)
     output_data['metadata']['status'] = 'completed'
@@ -808,10 +808,10 @@ def main():
     
     save_incremental_results(output_data, args.output_file)
     
-    # Print summary
+
     metrics = output_data['metrics']
     
-    print(f"\n=== EVALUATION SUMMARY ===")
+    print(f"\nEvaluation Summary")
     print(f"Evaluation type: {evaluation_type}")
     if args.total_jobs > 1:
         actual_items_processed = [start_idx + i for i in range(len(evaluation_results))]
@@ -819,22 +819,22 @@ def main():
             print(f"Job {args.job_index + 1}/{args.total_jobs}: Processed evaluation items {min(actual_items_processed)}-{max(actual_items_processed)}")
     print(f"Total evaluations completed by this job: {metrics['total_evaluations']}")
     
-    # Print accuracy by setting
-    print(f"\n=== ACCURACY BY SETTING ===")
+
+    print(f"\nAccuracy by Setting")
     for key, value in metrics.items():
         if key.endswith('_accuracy'):
             setting_name = key[:-9]  # Remove '_accuracy'
             success_rate = metrics.get(f'{setting_name}_success_rate', 1.0)
             print(f"  {setting_name}: {value:.1%} accuracy ({success_rate:.1%} success rate)")
     
-    # Display randomization balance
+
     randomization = metrics.get('randomization_balance', {})
-    print(f"\n=== RANDOMIZATION BALANCE ===")
+    print(f"\nRandomization Balance")
     print(f"Preferred completion in position A: {randomization.get('preferred_in_position_a', 0)} ({randomization.get('balance_ratio', 0):.1%})")
     print(f"WVS context first: {randomization.get('wvs_context_first', 0)} ({randomization.get('context_order_balance_ratio', 0):.1%})")
     
-    # Performance by style family
-    print(f"\n=== PERFORMANCE BY STYLE FAMILY ===")
+
+    print(f"\nPerformance by Style Family")
     for family, family_metrics in metrics.get('by_style_family', {}).items():
         print(f"\n{family} ({family_metrics['count']} evaluations):")
         for key, value in family_metrics.items():
